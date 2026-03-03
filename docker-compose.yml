@@ -1,16 +1,16 @@
-# version: "3.9"
-
 # ─────────────────────────────────────────────────────────────
 # BNB Chain Private Blockchain Data Infrastructure
 # Services: BSC Full Node · ScyllaDB · Python Indexer · Express API
 # ─────────────────────────────────────────────────────────────
 
 services:
+  # ── BSC Full Node ─────────────────────────────────────────
   bsc-node:
     build:
       context: ./bsc-node
       dockerfile: Dockerfile
     container_name: bsc-node
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8545"]
       interval: 30s
@@ -18,12 +18,18 @@ services:
       retries: 5
       start_period: 60s
     volumes:
-      - bsc-data:/bsc/data
+      - bsc-data:/data
     ports:
       - "8545:8545"
       - "8546:8546"
       - "30303:30303"
-
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    networks:
+      - bnb-net
 
   # ── ScyllaDB ──────────────────────────────────────────────
   scylladb:
@@ -36,8 +42,8 @@ services:
       --overprovisioned 1
       --api-address 0.0.0.0
     ports:
-      - "9042:9042"   # CQL native
-      - "9180:9180"   # Prometheus metrics
+      - "9042:9042"
+      - "9180:9180"
     volumes:
       - scylla-data:/var/lib/scylla
     healthcheck:
