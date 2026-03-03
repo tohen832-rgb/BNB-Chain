@@ -1,0 +1,6 @@
+﻿[Eth]
+NetworkId = 56
+
+[Node.P2P]
+MaxPeers = 50
+ListenAddr = ":30303"

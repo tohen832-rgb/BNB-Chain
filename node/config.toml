@@ -1,0 +1,46 @@
+# ─────────────────────────────────────────────
+# BSC Full Node — config.toml
+# Geth-compatible configuration for BNB Smart Chain
+# ─────────────────────────────────────────────
+
+[Eth]
+NetworkId = 56
+SyncMode = "snap"
+
+[Eth.Miner]
+GasFloor = 30000000
+GasCeil = 40000000
+GasPrice = 1000000000
+
+[Node]
+DataDir = "/bsc/data"
+HTTPHost = "0.0.0.0"
+HTTPPort = 8545
+HTTPVirtualHosts = ["*"]
+HTTPModules = ["eth", "net", "web3", "debug"]
+WSHost = "0.0.0.0"
+WSPort = 8546
+WSModules = ["eth", "net", "web3"]
+
+[Node.P2P]
+MaxPeers = 50
+ListenAddr = ":30303"
+
+# BSC Mainnet Bootnodes
+BootstrapNodes = [
+  "enode://433c8bfdf53a3571c27a97d7860e8e3012a5a932a2fbe6beab4e4d56fb3e5160f94a11aebe37f84e83a724e4a7542db46e0a3a26cf2d7891e9ecf6a7badc59ed@52.74.57.123:30311",
+  "enode://cdbd1a120db0c4a30e4cb7c6b57e23dcba3c2730a0391a5ddb8b6f5df291b5a7c52c07eab2b97b95e78e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5@3.0.236.240:30311",
+  "enode://b6b2e67c36bf701a822f813b6e34e4c2f581c4a37b5cbb30c6b58e95c7c5a8318cf8974a5ec6d29dc1b7d4b3df0e4c8b8a5f2c1d1e9a5e3b5e5c5a5b5@18.136.191.83:30311"
+]
+
+StaticNodes = []
+TrustedNodes = []
+
+[Node.HTTPTimeouts]
+ReadTimeout = 30000000000
+WriteTimeout = 30000000000
+IdleTimeout = 120000000000
+
+[Metrics]
+HTTP = "0.0.0.0"
+Port = 6060

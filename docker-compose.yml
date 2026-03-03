@@ -1,0 +1,160 @@
+# version: "3.9"
+
+# ─────────────────────────────────────────────────────────────
+# BNB Chain Private Blockchain Data Infrastructure
+# Services: BSC Full Node · ScyllaDB · Python Indexer · Express API
+# ─────────────────────────────────────────────────────────────
+
+services:
+  bsc-node:
+    build:
+      context: ./bsc-node
+      dockerfile: Dockerfile
+    container_name: bsc-node
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8545"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    volumes:
+      - bsc-data:/bsc/data
+    ports:
+      - "8545:8545"
+      - "8546:8546"
+      - "30303:30303"
+
+
+  # ── ScyllaDB ──────────────────────────────────────────────
+  scylladb:
+    image: scylladb/scylla:5.4
+    container_name: scylladb
+    restart: unless-stopped
+    command: >
+      --smp 2
+      --memory 4G
+      --overprovisioned 1
+      --api-address 0.0.0.0
+    ports:
+      - "9042:9042"   # CQL native
+      - "9180:9180"   # Prometheus metrics
+    volumes:
+      - scylla-data:/var/lib/scylla
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    networks:
+      - bnb-net
+
+  # ── Schema Init (one-shot) ────────────────────────────────
+  schema-init:
+    image: scylladb/scylla:5.4
+    container_name: schema-init
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    volumes:
+      - ./db/migrations:/migrations:ro
+    entrypoint: >
+      bash -c "
+        echo 'Waiting for ScyllaDB...';
+        until cqlsh scylladb 9042 -e 'DESCRIBE KEYSPACES'; do sleep 2; done;
+        echo 'Applying schema...';
+        cqlsh scylladb 9042 -f /migrations/001_initial_schema.cql;
+        echo 'Schema applied successfully.';
+      "
+    restart: "no"
+    networks:
+      - bnb-net
+
+  # ── Python Indexer ─────────────────────────────────────────
+  indexer:
+    build:
+      context: ./indexer
+      dockerfile: Dockerfile
+    container_name: bnb-indexer
+    restart: unless-stopped
+    depends_on:
+      scylladb:
+        condition: service_healthy
+      bsc-node:
+        condition: service_healthy
+      schema-init:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      - BSC_RPC_URL=${BSC_RPC_URL:-http://bsc-node:8545}
+      - SCYLLA_HOSTS=${SCYLLA_HOSTS:-scylladb}
+      - SCYLLA_PORT=${SCYLLA_PORT:-9042}
+      - SCYLLA_KEYSPACE=${SCYLLA_KEYSPACE:-bnb_chain}
+      - CHAIN_ID=${CHAIN_ID:-56}
+      - CONFIRMATION_BLOCKS=${CONFIRMATION_BLOCKS:-15}
+      - INDEXER_POLL_INTERVAL_MS=${INDEXER_POLL_INTERVAL_MS:-1000}
+      - INDEXER_BATCH_SIZE=${INDEXER_BATCH_SIZE:-5}
+      - TRACING_ENABLED=${TRACING_ENABLED:-false}
+      - BALANCE_VALIDATION_INTERVAL=${BALANCE_VALIDATION_INTERVAL:-1000}
+      - BALANCE_VALIDATION_SAMPLE_SIZE=${BALANCE_VALIDATION_SAMPLE_SIZE:-5}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    networks:
+      - bnb-net
+
+  # ── Express.js API ─────────────────────────────────────────
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: bnb-api
+    restart: unless-stopped
+    depends_on:
+      scylladb:
+        condition: service_healthy
+      schema-init:
+        condition: service_completed_successfully
+    ports:
+      - "${API_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      - BSC_RPC_URL=${BSC_RPC_URL:-http://bsc-node:8545}
+      - SCYLLA_HOSTS=${SCYLLA_HOSTS:-scylladb}
+      - SCYLLA_PORT=${SCYLLA_PORT:-9042}
+      - SCYLLA_KEYSPACE=${SCYLLA_KEYSPACE:-bnb_chain}
+      - CHAIN_ID=${CHAIN_ID:-56}
+      - CONFIRMATION_BLOCKS=${CONFIRMATION_BLOCKS:-15}
+      - API_PORT=3000
+      - API_RATE_LIMIT_WINDOW_MS=${API_RATE_LIMIT_WINDOW_MS:-60000}
+      - API_RATE_LIMIT_MAX=${API_RATE_LIMIT_MAX:-100}
+      - DEFAULT_PAGE_SIZE=${DEFAULT_PAGE_SIZE:-50}
+      - MAX_PAGE_SIZE=${MAX_PAGE_SIZE:-200}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    networks:
+      - bnb-net
+
+volumes:
+  bsc-data:
+    driver: local
+  scylla-data:
+    driver: local
+
+networks:
+  bnb-net:
+    driver: bridge
